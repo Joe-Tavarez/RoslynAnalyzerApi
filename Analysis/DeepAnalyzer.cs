@@ -277,5 +277,5 @@ public static class DeepAnalyzer
         return new DependencyInfo(projectDeps, ordered.Take(maxResults).ToList(), ordered.Count > maxResults);
     }
 
-    private static string Display(ISymbol symbol) => symbol.ToDisplayString(CodeAnalyzer.MemberFormat);
+    private static string Display(ISymbol symbol) => CodeAnalyzer.Display(symbol);
 }

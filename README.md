@@ -63,6 +63,39 @@ curl -s -X POST localhost:5050/api/Analyze/code   -H "Content-Type: application/
 curl -s -X POST localhost:5050/api/Analyze/reload -H "Content-Type: application/json" -d "{\"files\":[\"src/Foo/Bar.cs\"]}"
 ```
 
+## Tests
+
+```bash
+dotnet test tests/RoslynAnalyzerApi.Tests
+```
+
+The tests run the API inside the test process using `WebApplicationFactory`, so there are
+no ports to manage and no server is left running afterwards. They load a private temp copy of
+`tests/Fixture`, a two-project solution where `App` references `Core`. Each test asks a
+question that text search gets wrong but Roslyn gets right:
+
+- which overload is called
+- calls made through `var` and through extension methods
+- callers found through an interface
+- implementations and references that live in another project
+- compiler type errors (CS0029)
+- whether edits on disk show up after `/reload`
+
+A control test sends the same code *without* the solution and expects it to fail to resolve.
+
+`RealProcessTests` also starts the built API as a separate `dotnet RoslynAnalyzerApi.dll`
+process on a free port, the same way it runs in a benchmark container. It checks that:
+
+- the startup load set by `--solution` reaches `ready`
+- Swagger and the endpoints respond over real HTTP
+- the JSONL call log gets one line per call, including failed calls, tagged with the run ID
+
+The test always stops the whole process tree when it finishes.
+
+`global.json` pins the SDK to 8.0.x, the same version as the Docker image.
+`MSBuildSetup` loads the MSBuild that matches the runtime's major version, so a newer
+installed SDK such as .NET 10 isn't picked up by mistake.
+
 ## Layout
 
 - `Program.cs` calls `MSBuildLocator.RegisterDefaults()` first. Everything else is in `App.cs`.

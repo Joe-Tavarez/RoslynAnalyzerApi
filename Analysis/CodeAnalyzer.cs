@@ -168,9 +168,17 @@ public static class CodeAnalyzer
                 return fallback;
             var info = model.GetSymbolInfo(expr, ct);
             var symbol = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
-            return symbol is null ? $"{fallback} (unresolved)" : symbol.ToDisplayString(MemberFormat);
+            return symbol is null ? $"{fallback} (unresolved)" : Display(symbol);
         }
     }
+
+    /// <summary>
+    /// Display a symbol by its declaration. Extension methods are shown un-reduced
+    /// ("StringExtensions.Shout(string)", not the call-site form "string.Shout()") so the
+    /// agent can see which type actually defines them.
+    /// </summary>
+    public static string Display(ISymbol symbol) =>
+        (symbol is IMethodSymbol { ReducedFrom: { } declared } ? declared : symbol).ToDisplayString(MemberFormat);
 
     // ---- diagnostics -----------------------------------------------------------------------
 

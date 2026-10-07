@@ -1,0 +1,28 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Core", "Core\Core.csproj", "{FA41FFF4-9D43-4D8E-AAE0-63A04CB10402}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "App", "App\App.csproj", "{8F5BE203-17BB-4572-8C8D-7E3662BE8691}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{FA41FFF4-9D43-4D8E-AAE0-63A04CB10402}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FA41FFF4-9D43-4D8E-AAE0-63A04CB10402}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FA41FFF4-9D43-4D8E-AAE0-63A04CB10402}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FA41FFF4-9D43-4D8E-AAE0-63A04CB10402}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8F5BE203-17BB-4572-8C8D-7E3662BE8691}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8F5BE203-17BB-4572-8C8D-7E3662BE8691}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8F5BE203-17BB-4572-8C8D-7E3662BE8691}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8F5BE203-17BB-4572-8C8D-7E3662BE8691}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
