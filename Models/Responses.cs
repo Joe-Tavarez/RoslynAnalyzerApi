@@ -19,6 +19,7 @@ public sealed record HealthResponse(
     int WorkspaceDiagnosticCount,
     IReadOnlyList<WorkspaceDiagnosticInfo> WorkspaceDiagnostics,
     IReadOnlyList<string> Warnings,
+    IReadOnlyList<string> SkippedProjects,
     IReadOnlyList<ProjectSummary> Projects,
     string? Error);
 
@@ -33,6 +34,7 @@ public sealed record ReloadResponse(
     int WorkspaceDiagnosticCount,
     IReadOnlyList<WorkspaceDiagnosticInfo> WorkspaceDiagnostics,
     IReadOnlyList<string> Warnings,
+    IReadOnlyList<string> SkippedProjects,
     IReadOnlyList<string>? Updated,
     IReadOnlyList<string>? Removed,
     IReadOnlyList<string>? NotInSolution,

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.MSBuild;
 using Microsoft.CodeAnalysis.Text;
+using RoslynAnalyzerApi.Infrastructure;
 using RoslynAnalyzerApi.Models;
 
 namespace RoslynAnalyzerApi.Services;
@@ -33,6 +34,19 @@ public sealed class RoslynWorkspaceService : IDisposable
     private TimeSpan? _loadDuration;
     private IReadOnlyList<WorkspaceDiagnosticInfo> _diagnostics = [];
     private IReadOnlyList<string> _warnings = [];
+    private IReadOnlyList<string> _skippedProjects = [];
+    private string? _repoRoot;
+
+    /// <summary>
+    /// Global MSBuild properties for design-time evaluation (and restore). NuGetAudit is off:
+    /// vulnerability advisories published *after* a benchmark's base_commit otherwise turn into
+    /// restore/evaluation errors in repos with TreatWarningsAsErrors, and whole projects fail to
+    /// load even though the code is fine. This changes no code and no package versions.
+    /// </summary>
+    private static readonly Dictionary<string, string> DesignTimeBuildProperties = new()
+    {
+        ["NuGetAudit"] = "false",
+    };
 
     public RoslynWorkspaceService(ILogger<RoslynWorkspaceService> logger, IConfiguration config)
     {
@@ -46,11 +60,17 @@ public sealed class RoslynWorkspaceService : IDisposable
     public string? LoadedPath => _loadedPath;
     public IReadOnlyList<WorkspaceDiagnosticInfo> WorkspaceDiagnostics => _diagnostics;
     public IReadOnlyList<string> Warnings => _warnings;
+    public IReadOnlyList<string> SkippedProjects => _skippedProjects;
+    /// <summary>Nearest directory at or above the loaded solution that contains .git, if any.</summary>
+    public string? RepoRoot => _repoRoot;
 
     public string? ConfiguredPath =>
         NullIfEmpty(_config["Roslyn:SolutionPath"]) ?? NullIfEmpty(_config["solution"]);
 
     public bool RestoreOnLoadDefault => _config.GetValue("Roslyn:RestoreOnLoad", false);
+
+    /// <summary>Upper bound for opening a solution (after restore). Roslyn:LoadTimeoutSeconds, default 15 min.</summary>
+    public TimeSpan LoadTimeout => TimeSpan.FromSeconds(_config.GetValue("Roslyn:LoadTimeoutSeconds", 900));
 
     public string StatusText => _state switch
     {
@@ -71,15 +91,26 @@ public sealed class RoslynWorkspaceService : IDisposable
             _loadedPath = fullPath;
             _lastError = null;
 
+            _repoRoot = FindRepoRoot(Path.GetDirectoryName(fullPath)!);
+
             var sw = Stopwatch.StartNew();
             var diagnostics = new List<WorkspaceDiagnosticInfo>();
-            var workspace = MSBuildWorkspace.Create();
+            var skipped = new List<string>();
+            var workspace = MSBuildWorkspace.Create(DesignTimeBuildProperties);
 #pragma warning disable CS0618 // WorkspaceFailed is the stable API in 4.11
             workspace.WorkspaceFailed += (_, e) =>
             {
+                var message = e.Diagnostic.Message;
+                if (IsUnsupportedLanguage(message))
+                {
+                    // F#/VB projects in a C# solution: expected, not a load failure.
+                    lock (skipped)
+                        skipped.Add(message);
+                    return;
+                }
                 lock (diagnostics)
-                    diagnostics.Add(new WorkspaceDiagnosticInfo(e.Diagnostic.Kind.ToString(), e.Diagnostic.Message));
-                _logger.LogWarning("[Roslyn] {Kind}: {Message}", e.Diagnostic.Kind, e.Diagnostic.Message);
+                    diagnostics.Add(new WorkspaceDiagnosticInfo(e.Diagnostic.Kind.ToString(), message));
+                _logger.LogWarning("[Roslyn] {Kind}: {Message}", e.Diagnostic.Kind, message);
             };
 #pragma warning restore CS0618
 
@@ -92,12 +123,39 @@ public sealed class RoslynWorkspaceService : IDisposable
                     await RestoreAsync(fullPath, diagnostics);
 
                 var ext = Path.GetExtension(fullPath).ToLowerInvariant();
-                var solution = ext switch
+                var openStarted = DateTime.Now;
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                Task<Solution> open = ext switch
                 {
-                    ".sln" or ".slnx" => await workspace.OpenSolutionAsync(fullPath, cancellationToken: ct),
-                    ".csproj" => (await workspace.OpenProjectAsync(fullPath, cancellationToken: ct)).Solution,
-                    _ => throw new ArgumentException($"Expected a .sln or .csproj file, got '{ext}'."),
+                    ".sln" or ".slnx" or ".slnf" => workspace.OpenSolutionAsync(fullPath, cancellationToken: timeoutCts.Token),
+                    ".csproj" => workspace.OpenProjectAsync(fullPath, cancellationToken: timeoutCts.Token).ContinueWith(
+                        t => t.GetAwaiter().GetResult().Solution, TaskScheduler.Default),
+                    _ => throw new ArgumentException($"Expected a .sln, .slnf or .csproj file, got '{ext}'."),
                 };
+
+                // A design-time build can block forever (e.g. a TaskHostFactory task whose host never
+                // starts). Fail the load instead of leaving the API stuck in "loading".
+                if (await Task.WhenAny(open, Task.Delay(LoadTimeout, ct)) != open)
+                {
+                    timeoutCts.Cancel();
+                    _ = open.ContinueWith(t => _ = t.Exception, TaskScheduler.Default); // observe late failure
+                    // Dispose() asks the build host to shut down, but one blocked inside a build task
+                    // never answers. Kill the build host(s) this load started (our direct children).
+                    workspace.Dispose();
+                    foreach (var child in ChildProcesses.StartedSince(openStarted))
+                    {
+                        using (child)
+                        {
+                            _logger.LogWarning("Stopping blocked build host process {Pid}", child.Id);
+                            try { child.Kill(entireProcessTree: true); }
+                            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                        }
+                    }
+                    throw new TimeoutException(
+                        $"Loading did not finish within {LoadTimeout.TotalSeconds:0}s (Roslyn:LoadTimeoutSeconds); " +
+                        "a design-time build is probably blocked. The build host was stopped.");
+                }
+                var solution = await open;
 
                 var old = _workspace;
                 _workspace = workspace;
@@ -120,6 +178,8 @@ public sealed class RoslynWorkspaceService : IDisposable
             {
                 lock (diagnostics)
                     _diagnostics = diagnostics.ToList();
+                lock (skipped)
+                    _skippedProjects = skipped.ToList();
                 _warnings = _solution is null ? [] : ComputeWarnings(_solution);
                 _loadedAt = DateTimeOffset.UtcNow;
                 _loadDuration = sw.Elapsed;
@@ -178,14 +238,58 @@ public sealed class RoslynWorkspaceService : IDisposable
         }
     }
 
-    /// <summary>Absolute paths pass through; relative paths resolve against the solution directory.</summary>
+    /// <summary>
+    /// Absolute paths pass through. Relative paths are tried against the solution directory and
+    /// then each parent up to the repository root, and the first one that exists wins — so both
+    /// "Foo/Bar.cs" (solution-relative) and "src/Foo/Bar.cs" (repo-relative, what agents use)
+    /// work when the solution lives in a subfolder. A path that exists nowhere (e.g. a new file)
+    /// resolves against the repo root when there is one, else the solution directory.
+    /// </summary>
     public string ResolvePath(string path)
     {
         if (Path.IsPathRooted(path))
             return Path.GetFullPath(path);
-        var baseDir = _loadedPath is null ? Directory.GetCurrentDirectory() : Path.GetDirectoryName(_loadedPath)!;
-        return Path.GetFullPath(Path.Combine(baseDir, path));
+
+        var bases = BaseDirectories();
+        foreach (var baseDir in bases)
+        {
+            var candidate = Path.GetFullPath(Path.Combine(baseDir, path));
+            if (File.Exists(candidate) || Directory.Exists(candidate))
+                return candidate;
+        }
+        return Path.GetFullPath(Path.Combine(_repoRoot ?? bases[0], path));
     }
+
+    private List<string> BaseDirectories()
+    {
+        if (_loadedPath is null)
+            return [Directory.GetCurrentDirectory()];
+
+        var dirs = new List<string>();
+        for (var dir = Path.GetDirectoryName(_loadedPath); dir is not null; dir = Path.GetDirectoryName(dir))
+        {
+            dirs.Add(dir);
+            if (_repoRoot is null || string.Equals(dir, _repoRoot, PathComparison))
+                break;
+        }
+        return dirs;
+    }
+
+    private static string? FindRepoRoot(string startDir)
+    {
+        for (var dir = startDir; dir is not null; dir = Path.GetDirectoryName(dir))
+        {
+            // .git is a directory in a normal clone and a file in worktrees/submodules.
+            var git = Path.Combine(dir, ".git");
+            if (Directory.Exists(git) || File.Exists(git))
+                return dir;
+        }
+        return null;
+    }
+
+    private static bool IsUnsupportedLanguage(string message) =>
+        message.Contains("is not associated with a language", StringComparison.Ordinal) ||
+        message.Contains("is not supported", StringComparison.Ordinal) && message.Contains("language", StringComparison.OrdinalIgnoreCase);
 
     public bool IsSamePath(string? a, string? b) =>
         a is not null && b is not null && string.Equals(ResolvePath(a), ResolvePath(b), PathComparison);
@@ -221,6 +325,7 @@ public sealed class RoslynWorkspaceService : IDisposable
             _diagnostics.Count,
             _diagnostics.Take(MaxReportedDiagnostics).ToList(),
             _warnings,
+            _skippedProjects,
             projects,
             _lastError);
     }
@@ -241,6 +346,7 @@ public sealed class RoslynWorkspaceService : IDisposable
             _diagnostics.Count,
             _diagnostics.Take(MaxReportedDiagnostics).ToList(),
             _warnings,
+            _skippedProjects,
             updated,
             removed,
             notInSolution,
@@ -264,19 +370,49 @@ public sealed class RoslynWorkspaceService : IDisposable
                 warnings.Add($"Project '{p.Name}' loaded with 0 documents — project evaluation likely failed.");
             if (p.MetadataReferences.Count == 0)
                 warnings.Add($"Project '{p.Name}' has no metadata references — symbols will not resolve (restore/SDK problem?).");
-            if (p.FilePath is { } projFile && NeedsRestore(projFile))
-                warnings.Add($"Project '{p.Name}' appears unrestored (no obj/project.assets.json). Reload with restore=true.");
+            if (NeedsRestore(p))
+                warnings.Add($"Project '{p.Name}' appears unrestored (no project.assets.json). Reload with restore=true.");
         }
         return warnings;
     }
 
-    private static bool NeedsRestore(string projectFile)
+    /// <summary>
+    /// SDK-style project with no project.assets.json in its obj folder. Repos that redirect build
+    /// output (UseArtifactsOutput, custom BaseOutputPath) keep it elsewhere, e.g.
+    /// artifacts/obj/&lt;Project&gt;/, so besides ./obj we take the output path MSBuild reported
+    /// (artifacts/bin/&lt;Project&gt;/debug/X.dll), map each "bin" segment to "obj", and check those
+    /// directories and their parents.
+    /// </summary>
+    private static bool NeedsRestore(Project project)
     {
+        if (project.FilePath is not { } projectFile)
+            return false;
         try
         {
-            var dir = Path.GetDirectoryName(projectFile)!;
-            var isSdkStyle = File.ReadAllText(projectFile).Contains("Sdk=", StringComparison.OrdinalIgnoreCase);
-            return isSdkStyle && !File.Exists(Path.Combine(dir, "obj", "project.assets.json"));
+            if (!File.ReadAllText(projectFile).Contains("Sdk=", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                Path.Combine(Path.GetDirectoryName(projectFile)!, "obj"),
+            };
+            if ((project.CompilationOutputInfo.AssemblyPath ?? project.OutputFilePath) is { } output)
+            {
+                var segments = Path.GetDirectoryName(output)!.Split(Path.DirectorySeparatorChar);
+                for (var i = 0; i < segments.Length; i++)
+                {
+                    if (!segments[i].Equals("bin", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    var objDir = string.Join(Path.DirectorySeparatorChar, segments.Select((s, j) => j == i ? "obj" : s));
+                    for (var dir = objDir; dir is not null && dir.Length > objDir.Length - 200; dir = Path.GetDirectoryName(dir))
+                    {
+                        candidates.Add(dir);
+                        if (dir.EndsWith(Path.DirectorySeparatorChar + "obj", StringComparison.OrdinalIgnoreCase))
+                            break;
+                    }
+                }
+            }
+            return !candidates.Any(d => File.Exists(Path.Combine(d, "project.assets.json")));
         }
         catch (IOException)
         {
@@ -288,12 +424,24 @@ public sealed class RoslynWorkspaceService : IDisposable
     {
         var psi = new ProcessStartInfo("dotnet")
         {
+            // Run from the solution's folder so the repo's own global.json selects the SDK
+            // (otherwise it's whatever global.json sits above this API's working directory).
+            WorkingDirectory = Path.GetDirectoryName(path)!,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
         };
         psi.ArgumentList.Add("restore");
         psi.ArgumentList.Add(path);
+        foreach (var (name, value) in DesignTimeBuildProperties)
+            psi.ArgumentList.Add($"-p:{name}={value}");
+        // Reused MSBuild nodes outlive `dotnet restore`: they inherit its output pipes (so reading
+        // the output after a failure blocks until they idle out, ~15 min) and pile up across loads.
+        psi.ArgumentList.Add("-nodeReuse:false");
+        // MSBuildLocator points these at the SDK *this API* registered (8.x). Inherited by the
+        // child, they'd force that SDK's MSBuild on a repo whose global.json selects another one.
+        foreach (var name in new[] { "MSBUILD_EXE_PATH", "MSBuildExtensionsPath", "MSBuildSDKsPath" })
+            psi.Environment.Remove(name);
 
         _logger.LogInformation("Running dotnet restore {Path}", path);
         using var process = Process.Start(psi)!;
@@ -314,7 +462,11 @@ public sealed class RoslynWorkspaceService : IDisposable
 
         if (process.ExitCode != 0)
         {
-            var output = (await stdout) + (await stderr);
+            // Bounded wait: never let a lingering child holding the pipe hang the load.
+            var outputs = Task.WhenAll(stdout, stderr);
+            var output = await Task.WhenAny(outputs, Task.Delay(TimeSpan.FromSeconds(10))) == outputs
+                ? outputs.Result[0] + outputs.Result[1]
+                : "(output unavailable)";
             var tail = output.Length > 2000 ? output[^2000..] : output;
             lock (diagnostics)
                 diagnostics.Add(new WorkspaceDiagnosticInfo("Failure", $"dotnet restore exited with code {process.ExitCode}: {tail}"));

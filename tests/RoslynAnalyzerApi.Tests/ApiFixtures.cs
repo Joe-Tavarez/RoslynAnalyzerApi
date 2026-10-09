@@ -11,12 +11,21 @@ namespace RoslynAnalyzerApi.Tests;
 /// <summary>Hosts the API in-process (no port, nothing left running) with no workspace loaded.</summary>
 public class ApiFactory : WebApplicationFactory<Program>
 {
+    protected virtual Dictionary<string, string?> Settings => new()
+    {
+        ["Roslyn:SolutionPath"] = "",
+        ["Roslyn:CallLogPath"] = "",
+    };
+
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
-        builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Roslyn:SolutionPath"] = "",
-            ["Roslyn:CallLogPath"] = "",
-        }));
+        builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(Settings));
+}
+
+/// <summary>API with a 5-second load timeout.</summary>
+public class ShortTimeoutApiFactory : ApiFactory
+{
+    protected override Dictionary<string, string?> Settings =>
+        new(base.Settings) { ["Roslyn:LoadTimeoutSeconds"] = "5" };
 }
 
 public static class TestPaths
@@ -34,9 +43,11 @@ public static class TestPaths
     /// Fixture: Core (IGreeter, Formatter.Format overloads, StringExtensions.Shout, OrderService)
     /// and App (FriendlyGreeter, Runner), with App referencing Core.
     /// </summary>
-    public static string CopyFixtureToTemp()
+    public static string CopyFixtureToTemp() =>
+        CopyFixtureTo(Path.Combine(Path.GetTempPath(), "roslyn-fixture-" + Guid.NewGuid().ToString("N")[..8]));
+
+    public static string CopyFixtureTo(string destination)
     {
-        var destination = Path.Combine(Path.GetTempPath(), "roslyn-fixture-" + Guid.NewGuid().ToString("N")[..8]);
         CopyDirectory(Path.Combine(RepoRoot, "tests", "Fixture"), destination);
         return destination;
     }

@@ -23,10 +23,11 @@ don't pass a solution path, start the API and then `POST /api/Analyze/reload`.
 | `Roslyn:RestoreOnLoad` | `false` | Run `dotnet restore` before every full load |
 | `Roslyn:CallLogPath` | `logs/tool-calls.jsonl` | JSONL call log; empty string disables it |
 | `Roslyn:RunId` | — | Default run/instance id in the log (or send an `X-Run-Id` header) |
+| `Roslyn:LoadTimeoutSeconds` | `900` | Fail a load (and stop the blocked build host) instead of hanging |
 
 ## Endpoints
 
-File paths can be absolute or relative to the loaded solution's directory. Lines are 1-based.
+File paths can be absolute or relative. Relative paths are resolved against the solution's folder and then each parent up to the git repository root, so repo-root paths (`src/Foo/Bar.cs`) work even when the `.sln` lives in `src/`. Lines are 1-based. `/reload` accepts `.sln`, `.slnf` (solution filter) and `.csproj`.
 
 | Endpoint | Body | Returns |
 |---|---|---|
@@ -95,6 +96,31 @@ The test always stops the whole process tree when it finishes.
 `global.json` pins the SDK to 8.0.x, the same version as the Docker image.
 `MSBuildSetup` loads the MSBuild that matches the runtime's major version, so a newer
 installed SDK such as .NET 10 isn't picked up by mistake.
+
+## Loading real repositories
+
+- `restore: true` runs `dotnet restore` **in the solution's folder**, so the repo's own
+  `global.json` picks the SDK. Install every SDK the target repos pin (this machine has 6, 7, 8 and 10).
+- Restore and design-time builds run with `NuGetAudit=false`. Without that, security advisories
+  published after a benchmark task's `base_commit` turn into errors in repos that use
+  `TreatWarningsAsErrors`, and whole projects fail to load even though the code hasn't changed.
+- F#/VB projects in a solution are listed under `skippedProjects` and aren't counted as failures.
+- `/health` `warnings` flag loaded-but-broken projects: no documents, no references, or not
+  restored. The restore check also understands the `artifacts/obj` output layout.
+- If a load hangs, it fails after `LoadTimeoutSeconds` and the stuck build host is killed.
+
+## Load check (SWE-Sharp-Bench)
+
+`loadcheck/loadcheck.py` loads one task per repository at that task's `base_commit`. For each repo
+it records load time, memory, workspace diagnostics, and whether the files the real fix changes
+resolve (unresolved calls and compiler errors). Results are in `loadcheck/results/summary.md`.
+Per-repo setup steps that mirror the benchmark harness are in `REPO_SETUP`. Avalonia uses
+`Avalonia.Desktop.slnf` and is built once first, because its `TaskHostFactory` build task hangs
+inside design-time builds.
+
+```bash
+python loadcheck/loadcheck.py              # all 17 repos; --repos Polly serilog; --force to redo
+```
 
 ## Layout
 
