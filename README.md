@@ -122,6 +122,26 @@ inside design-time builds.
 python loadcheck/loadcheck.py              # all 17 repos; --repos Polly serilog; --force to redo
 ```
 
+## Agent file
+
+`agent/AGENTS.md` holds the rules for the agent. Rule #1 makes Roslyn the source of truth: the
+agent may not state or act on any fact about the code until a `roslyn_*` tool confirms it. The
+other rules enforce that:
+
+- check `roslyn_health` first
+- confirm signatures and callers before editing
+- reload after every edit
+- prove that every changed file compiles, with no new errors compared with its pre-edit baseline
+
+The file documents every tool, parameter, response field and error. A test
+(`Agent_file_documents_every_tool_and_parameter`) fails if a tool or parameter is missing, so the
+file can't drift from the MCP wrapper.
+
+For benchmark runs, give every task an **identical, frozen** copy of the file, and leave the
+"Project-specific notes" section empty or fixed, so no knowledge carries over between tasks.
+Check where your OpenHands version reads repository instructions from (for example
+`.openhands/microagents/repo.md` or `AGENTS.md`) before placing it.
+
 ## MCP wrapper (for OpenHands)
 
 `mcp/RoslynAnalyzerMcp` exposes the API to agents as MCP tools. It's a thin layer: each tool

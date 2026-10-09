@@ -114,6 +114,25 @@ public class McpWrapperTests(McpFixture mcp) : IClassFixture<McpFixture>
     }
 
     [Fact]
+    public async Task Agent_file_documents_every_tool_and_parameter()
+    {
+        var agentFile = await File.ReadAllTextAsync(Path.Combine(TestPaths.RepoRoot, "agent", "AGENTS.md"));
+        var tools = await mcp.Client.ListToolsAsync();
+
+        foreach (var tool in tools)
+        {
+            var heading = $"### `{tool.Name}`";
+            var start = agentFile.IndexOf(heading, StringComparison.Ordinal);
+            Assert.True(start >= 0, $"AGENTS.md has no section for {tool.Name}");
+            var end = agentFile.IndexOf("\n### ", start + heading.Length, StringComparison.Ordinal);
+            var section = end < 0 ? agentFile[start..] : agentFile[start..end];
+
+            foreach (var parameter in tool.JsonSchema.GetProperty("properties").EnumerateObject().Select(p => p.Name))
+                Assert.True(section.Contains($"| `{parameter}` |"), $"AGENTS.md section {tool.Name} doesn't document parameter '{parameter}'");
+        }
+    }
+
+    [Fact]
     public async Task Health_reports_ready_with_paths_in_the_agents_view()
     {
         var health = await CallAsync("roslyn_health");
