@@ -18,11 +18,12 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.9.0" />
   </ItemGroup>
 
-  <!-- tests/ holds a separate fixture solution the API analyzes; don't compile it into the API. -->
+  <!-- tests/ (fixture solution + test project), mcp/ (MCP wrapper) and loadcheck/ are separate;
+       don't compile them into the API. -->
   <ItemGroup>
-    <Compile Remove="tests/**" />
-    <Content Remove="tests/**" />
-    <None Remove="tests/**" />
+    <Compile Remove="tests/**;mcp/**;loadcheck/**" />
+    <Content Remove="tests/**;mcp/**;loadcheck/**" />
+    <None Remove="tests/**;mcp/**;loadcheck/**" />
   </ItemGroup>
 
 </Project>

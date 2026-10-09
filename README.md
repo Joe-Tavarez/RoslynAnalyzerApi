@@ -122,6 +122,42 @@ inside design-time builds.
 python loadcheck/loadcheck.py              # all 17 repos; --repos Polly serilog; --force to redo
 ```
 
+## MCP wrapper (for OpenHands)
+
+`mcp/RoslynAnalyzerMcp` exposes the API to agents as MCP tools. It's a thin layer: each tool
+forwards to one HTTP endpoint, so every agent call still appears in the API's call log.
+
+| MCP tool | Endpoint |
+|---|---|
+| `roslyn_health` | `GET /api/Analyze/health` |
+| `roslyn_reload` | `POST /api/Analyze/reload` |
+| `roslyn_analyze_file` | `POST /api/Analyze/file` |
+| `roslyn_analyze_method` | `POST /api/Analyze/method` |
+| `roslyn_analyze_deep` | `POST /api/Analyze/deep` |
+| `roslyn_analyze_code` | `POST /api/Analyze/code` |
+
+The tool descriptions in `RoslynTools.cs` are what the agent reads to decide when to use each
+tool. They are part of the experimental treatment, so change them deliberately and keep them
+fixed across benchmark runs.
+
+```bash
+# 1. the API (loads the task repo)
+dotnet run --project RoslynAnalyzerApi.csproj --no-launch-profile -- --solution C:/repos/Polly/Polly.sln --Roslyn:RestoreOnLoad true
+# 2. the wrapper, reachable from Docker containers
+dotnet run --project mcp/RoslynAnalyzerMcp -- --urls http://0.0.0.0:5051 --RoslynApi:RunId polly-2164 --PathMap:Agent /workspace/Polly --PathMap:Host C:/repos/Polly
+```
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `RoslynApi:BaseUrl` | `http://localhost:5050` | Where the API is |
+| `RoslynApi:RunId` | — | Sent as `X-Run-Id`, which tags this run's calls in the API log |
+| `PathMap:Agent` / `PathMap:Host` | — | Translate the agent's container path to the host path in requests, and back in responses |
+| `--stdio` | off | Use the stdio transport instead of HTTP at `/mcp` |
+
+In OpenHands, register the wrapper as a Streamable HTTP MCP server at
+`http://host.docker.internal:5051/mcp`. Check the exact setting name for your OpenHands version;
+in `config.toml` it is under `[mcp]`.
+
 ## Layout
 
 - `Program.cs` calls `MSBuildLocator.RegisterDefaults()` first. Everything else is in `App.cs`.
@@ -131,3 +167,4 @@ python loadcheck/loadcheck.py              # all 17 repos; --repos Polly serilog
   pattern heuristics.
 - `Endpoints/AnalyzeEndpoints.cs` defines the routes.
 - `Infrastructure/CallLogging.cs` is the JSONL call log used for the ablation metrics.
+- `mcp/RoslynAnalyzerMcp/` is the MCP wrapper (tools, path mapping, HTTP forwarding).

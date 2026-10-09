@@ -16,6 +16,7 @@
          into the test output; MSBuildWorkspace runs project evaluation out-of-process through them. -->
     <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="4.11.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageReference Include="ModelContextProtocol" Version="2.2.0" />
     <PackageReference Include="xunit" Version="2.5.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3" />
   </ItemGroup>
@@ -26,6 +27,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\RoslynAnalyzerApi.csproj" />
+    <!-- Built (not referenced) so McpWrapperTests can launch it as a separate process. -->
+    <ProjectReference Include="..\..\mcp\RoslynAnalyzerMcp\RoslynAnalyzerMcp.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

@@ -60,7 +60,7 @@ public class RealProcessTests
         }
     }
 
-    private static Process StartApi(int port, string solution, string callLog, StringBuilder output)
+    internal static Process StartApi(int port, string solution, string callLog, StringBuilder output)
     {
         // Run the API's own build output (built by the project reference) with the same configuration.
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;   // bin/<Configuration>/net8.0
@@ -95,7 +95,7 @@ public class RealProcessTests
         return process;
     }
 
-    private static async Task<HealthResponse> WaitForReadyAsync(HttpClient client, Process process, StringBuilder output)
+    internal static async Task<HealthResponse> WaitForReadyAsync(HttpClient client, Process process, StringBuilder output)
     {
         var deadline = DateTime.UtcNow + StartupTimeout;
         var sawStatus = new List<string>();
@@ -120,7 +120,7 @@ public class RealProcessTests
         throw new TimeoutException($"API not ready after {StartupTimeout} (statuses: {string.Join(" -> ", sawStatus)}):\n{output}");
     }
 
-    private static int FreePort()
+    internal static int FreePort()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
