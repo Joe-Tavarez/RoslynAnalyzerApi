@@ -52,3 +52,13 @@ public sealed class ReloadRequest
     /// <summary>Run `dotnet restore` before loading (full reload only).</summary>
     public bool? Restore { get; init; }
 }
+
+public sealed class DiagnosticsRequest
+{
+    /// <summary>Only report diagnostics in these files. Omit to compile whole projects.</summary>
+    public List<string>? Files { get; init; }
+    /// <summary>Project names or .csproj paths to compile. Omit for every C# project in the solution.</summary>
+    public List<string>? Projects { get; init; }
+    public bool IncludeWarnings { get; init; }
+    public int MaxResults { get; init; } = 100;
+}

@@ -105,7 +105,7 @@ public class McpWrapperTests(McpFixture mcp) : IClassFixture<McpFixture>
         var tools = await mcp.Client.ListToolsAsync();
 
         Assert.Equal(
-            ["roslyn_analyze_code", "roslyn_analyze_deep", "roslyn_analyze_file", "roslyn_analyze_method", "roslyn_health", "roslyn_reload"],
+            ["roslyn_analyze_code", "roslyn_analyze_deep", "roslyn_analyze_file", "roslyn_analyze_method", "roslyn_diagnostics", "roslyn_health", "roslyn_reload"],
             tools.Select(t => t.Name).Order());
         Assert.All(tools, t => Assert.True(t.Description.Length > 100, $"{t.Name} needs a real description"));
 
@@ -251,7 +251,7 @@ public class McpWrapperTests(McpFixture mcp) : IClassFixture<McpFixture>
             WorkingDirectory = dir,
         }));
 
-        Assert.Equal(6, (await client.ListToolsAsync()).Count);
+        Assert.Equal(7, (await client.ListToolsAsync()).Count);
         var result = await client.CallToolAsync("roslyn_analyze_file", new Dictionary<string, object?> { ["filePath"] = "Core/Formatter.cs" });
         Assert.True(result.IsError != true, Text(result));
         Assert.Contains("\"Format\"", Text(result));

@@ -77,6 +77,8 @@ Roslyn **does not see your edits** until you reload.
 
 - `roslyn_reload` (with your changed files, or with no arguments if you added or removed files).
 - `roslyn_analyze_file` on every changed file: no new errors.
+- `roslyn_diagnostics` with `projects` = the projects you changed (no `files`): no new errors
+  anywhere in them, including files you didn't touch.
 - Every claim in your final message about types, signatures, or callers has been confirmed by Roslyn.
 
 ---
@@ -240,6 +242,32 @@ test a new file in its project. Nothing is written to disk and the loaded soluti
 - `semantic-framework-only`: no project matched; only .NET base types were available. Errors
   about the repository's own types are expected and **prove nothing**. Pass `filePath` or
   `projectPath` and try again.
+
+### `roslyn_diagnostics`: does it compile?
+
+**Use:** after `roslyn_reload`, to list compiler errors. With `files`, checks just those files
+(fast). Without `files`, compiles whole projects, so it also finds errors your change caused in
+files you didn't edit, such as callers of a method whose signature you changed.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `files` | string[] | Only check these files. Omit to compile whole projects |
+| `projects` | string[] | Project names (as `roslyn_health` lists them) or `.csproj` paths. Omit for every project (slow on large solutions) |
+| `includeWarnings` | bool, default `false` | Also list warnings |
+| `maxResults` | int, default `100`, max `500` | Diagnostics listed; the counts always cover all of them |
+
+**Response:**
+
+| Field | Contents |
+|---|---|
+| `scope` | `files` or `projects` |
+| `errorCount`, `warningCount` | Totals (warnings are counted only with `includeWarnings`) |
+| `projects[]` | `project`, `errors`, `warnings` per project checked |
+| `diagnostics[]` | `filePath`, `project`, `id` (e.g. `CS1061`), `severity`, `message`, `line`, `column`; errors first |
+| `truncated`, `elapsedMs`, `notes` | Whether the list was capped; timing; workspace warnings |
+
+Compare against the errors that were there before your edit: a project that loaded incompletely
+can report errors that aren't yours.
 
 ### Errors (any tool)
 

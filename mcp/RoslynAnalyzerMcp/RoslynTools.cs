@@ -108,4 +108,22 @@ public sealed class RoslynTools(RoslynApiClient api, PathMapper paths)
         {
             code, filePath = paths.ToHost(filePath), projectPath = paths.ToHost(projectPath), includeDiagnostics,
         }, ct);
+
+    [McpServerTool(Name = "roslyn_diagnostics", ReadOnly = true, Idempotent = true)]
+    [Description(
+        "Does the code compile? Returns compiler errors (and optionally warnings) with file, line and " +
+        "error code, plus per-project counts. Call roslyn_reload with your edited files first. Pass 'files' " +
+        "for a fast check of just the files you changed; omit it to compile whole projects (catches errors " +
+        "your change caused elsewhere, e.g. in callers; slower). An errorCount of 0 means the compiler " +
+        "found no errors.")]
+    public Task<CallToolResult> Diagnostics(
+        [Description("Only check these files. " + FilePathHelp)] string[]? files = null,
+        [Description("Project names or .csproj paths to compile. Omit for every project.")] string[]? projects = null,
+        [Description("Include warnings as well as errors (default false).")] bool includeWarnings = false,
+        [Description("Maximum diagnostics to list, 1-500 (default 100).")] int maxResults = 100,
+        CancellationToken ct = default) =>
+        api.PostAsync("diagnostics", new
+        {
+            files = paths.ToHost(files), projects = paths.ToHost(projects), includeWarnings, maxResults,
+        }, ct);
 }

@@ -37,13 +37,13 @@ public class ServiceTests(ApiFactory factory) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Swagger_documents_all_six_endpoints()
+    public async Task Swagger_documents_all_seven_endpoints()
     {
         var json = await _client.GetStringAsync("/swagger/v1/swagger.json");
         var paths = JsonDocument.Parse(json).RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToList();
 
         Assert.Equal(
-            ["/api/Analyze/code", "/api/Analyze/deep", "/api/Analyze/file", "/api/Analyze/health", "/api/Analyze/method", "/api/Analyze/reload"],
+            ["/api/Analyze/code", "/api/Analyze/deep", "/api/Analyze/diagnostics", "/api/Analyze/file", "/api/Analyze/health", "/api/Analyze/method", "/api/Analyze/reload"],
             paths.Order());
         Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/swagger/index.html")).StatusCode);
     }

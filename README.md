@@ -37,6 +37,7 @@ File paths can be absolute or relative. Relative paths are resolved against the 
 | `POST /api/Analyze/method` | `{ filePath, methodName?, line?, containingType?, includeSource?, includeCallers?, maxCallers? }` | Per-method source, locals, members used, exceptions thrown, implemented interfaces, callers |
 | `POST /api/Analyze/deep` | `{ filePath, methodName?, includeCallGraph?, includeReferences?, includeImplementations?, includeDependencies?, maxDepth? (≤5), maxResults? (≤500) }` | Callers/callees graph, references to the file's types, implementations/overrides, dependencies |
 | `POST /api/Analyze/code` | `{ code, filePath?, projectPath?, solutionPath?, includeDiagnostics? }` | Same shape as `/file` for code you submit in the request body |
+| `POST /api/Analyze/diagnostics` | `{ files?, projects?, includeWarnings?, maxResults? (≤500) }` | Compiler errors (and optionally warnings) with file/line/id: for `files`, else for whole projects (`projects` by name or `.csproj`, default all). `errorCount`, `warningCount` and per-project counts cover everything; the list is capped |
 
 ### Things the agent needs to know
 
@@ -50,7 +51,8 @@ File paths can be absolute or relative. Relative paths are resolved against the 
 - **`notes`** shows workspace load failures on every response, because a half-loaded
   project gives quietly wrong answers.
 - `/file` and `/method` include compiler errors and warnings (`diagnostics`). Use them as a
-  quick "does this still compile?" check after an edit.
+  quick "does this still compile?" check after an edit. `/diagnostics` without `files` compiles
+  whole projects, so it also catches errors an edit causes in other files (e.g. callers).
 
 ## Examples
 
@@ -155,6 +157,7 @@ forwards to one HTTP endpoint, so every agent call still appears in the API's ca
 | `roslyn_analyze_method` | `POST /api/Analyze/method` |
 | `roslyn_analyze_deep` | `POST /api/Analyze/deep` |
 | `roslyn_analyze_code` | `POST /api/Analyze/code` |
+| `roslyn_diagnostics` | `POST /api/Analyze/diagnostics` |
 
 The tool descriptions in `RoslynTools.cs` are what the agent reads to decide when to use each
 tool. They are part of the experimental treatment, so change them deliberately and keep them

@@ -171,6 +171,45 @@ public static class AnalyzeEndpoints
             .Produces<FileAnalysisResult>()
             .Produces(StatusCodes.Status400BadRequest);
 
+        group.MapPost("/diagnostics", async (DiagnosticsRequest? req, RoslynWorkspaceService ws, CancellationToken ct) =>
+        {
+            req ??= new DiagnosticsRequest();
+            var solution = ws.CurrentSolution;
+            if (solution is null)
+                return NotReady(ws);
+
+            var notes = new List<string>();
+            AddWorkspaceNotes(ws, notes);
+
+            if (req.Files is { Count: > 0 } files)
+            {
+                var documents = new List<Document>();
+                foreach (var file in files)
+                {
+                    if (!TryGetDocument(ws, file, out var doc, out var error))
+                        return error;
+                    documents.Add(doc);
+                }
+                return Results.Ok(await DiagnosticsAnalyzer.AnalyzeFilesAsync(documents, req.IncludeWarnings, req.MaxResults, notes, ct));
+            }
+
+            var projects = solution.Projects.Where(p => p.Language == LanguageNames.CSharp).ToList();
+            if (req.Projects is { Count: > 0 } wanted)
+            {
+                var unknown = wanted.Where(w => !projects.Any(p => DiagnosticsAnalyzer.ProjectMatches(p, w, ws))).ToList();
+                if (unknown.Count > 0)
+                    return Results.NotFound(new { error = $"Project(s) not in loaded solution: {string.Join(", ", unknown)}", available = projects.Select(p => p.Name) });
+                projects = projects.Where(p => wanted.Any(w => DiagnosticsAnalyzer.ProjectMatches(p, w, ws))).ToList();
+            }
+            return Results.Ok(await DiagnosticsAnalyzer.AnalyzeProjectsAsync(projects, req.IncludeWarnings, req.MaxResults, notes, ct));
+        })
+            .WithName("Diagnostics")
+            .WithSummary("Compiler errors (and optionally warnings) for files, projects, or the whole solution.")
+            .WithDescription("With 'files': diagnostics in just those files. Otherwise compiles each project (all C# projects, or those named in 'projects'); slower on large solutions. Call /reload with the edited files first. Counts cover everything; the list is capped by maxResults (1-500).")
+            .Produces<DiagnosticsResult>()
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status503ServiceUnavailable);
+
         return app;
     }
 

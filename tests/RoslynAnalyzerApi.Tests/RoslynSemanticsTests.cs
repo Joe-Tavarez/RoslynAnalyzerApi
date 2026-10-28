@@ -141,6 +141,59 @@ public class RoslynSemanticsTests(LoadedApiFixture api) : IClassFixture<LoadedAp
     }
 
     [Fact]
+    public async Task Clean_solution_has_no_compiler_errors()
+    {
+        var result = await api.PostAsync<DiagnosticsResult>("diagnostics", new { });
+
+        Assert.Equal("projects", result.Scope);
+        Assert.Equal(0, result.ErrorCount);
+        Assert.Equal(["App", "Core"], result.Projects.Select(p => p.Project).Order());
+    }
+
+    [Fact]
+    public async Task Renaming_a_method_breaks_callers_only_a_project_compile_sees()
+    {
+        var path = Path.Combine(api.FixtureDir, "Core", "Formatter.cs");
+        var original = await File.ReadAllTextAsync(path);
+        try
+        {
+            await File.WriteAllTextAsync(path, original.Replace("public string Format(string value)", "public string FormatText(string value)"));
+            await api.PostAsync<ReloadResponse>("reload", new { files = new[] { Formatter } });
+
+            // The edited file itself still compiles...
+            var edited = await api.PostAsync<DiagnosticsResult>("diagnostics", new { files = new[] { Formatter } });
+            Assert.Equal("files", edited.Scope);
+            Assert.Equal(0, edited.ErrorCount);
+
+            // ...but its caller in another project no longer does: Greet's Format(name) now hits Format(int).
+            var all = await api.PostAsync<DiagnosticsResult>("diagnostics", new { });
+            var error = Assert.Single(all.Diagnostics);
+            Assert.Equal(1, all.ErrorCount);
+            Assert.Equal("App", error.Project);
+            Assert.Equal("Error", error.Severity);
+            Assert.Equal(Path.Combine(api.FixtureDir, "App", "FriendlyGreeter.cs"), error.FilePath);
+            Assert.Equal(api.LineOf(Greeter, "f.Format(name)"), error.Line);
+            Assert.Equal([("App", 1), ("Core", 0)], all.Projects.Select(p => (p.Project, p.Errors)).Order());
+
+            var coreOnly = await api.PostAsync<DiagnosticsResult>("diagnostics", new { projects = new[] { "Core" } });
+            Assert.Equal(0, coreOnly.ErrorCount);
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(path, original);
+            await api.PostAsync<ReloadResponse>("reload", new { files = new[] { Formatter } });
+        }
+    }
+
+    [Fact]
+    public async Task Diagnostics_for_unknown_project_returns_404()
+    {
+        var response = await api.Client.PostAsJsonAsync("/api/Analyze/diagnostics", new { projects = new[] { "Nope" } });
+
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Unknown_file_returns_404()
     {
         var response = await api.Client.PostAsJsonAsync("/api/Analyze/file", new { filePath = "App/Nope.cs" });

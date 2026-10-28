@@ -148,3 +148,19 @@ public sealed record DeepAnalysisResult(
     DependencyInfo? Dependencies,
     long ElapsedMs,
     List<string> Notes);
+
+public sealed record LocatedDiagnosticInfo(
+    string? FilePath, string Project, string Id, string Severity, string Message, int Line, int Column);
+
+public sealed record ProjectDiagnosticCount(string Project, int Errors, int Warnings);
+
+/// <param name="Scope">"files" (only the requested files) or "projects" (whole-project compilation)</param>
+public sealed record DiagnosticsResult(
+    string Scope,
+    int ErrorCount,
+    int WarningCount,
+    IReadOnlyList<ProjectDiagnosticCount> Projects,
+    IReadOnlyList<LocatedDiagnosticInfo> Diagnostics,
+    bool Truncated,
+    long ElapsedMs,
+    List<string> Notes);
