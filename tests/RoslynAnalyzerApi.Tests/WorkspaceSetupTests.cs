@@ -105,6 +105,32 @@ public class WorkspaceSetupTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal(0, load.WorkspaceDiagnosticCount);
     }
 
+    [Fact]
+    public async Task Empty_target_framework_entry_does_not_leave_an_empty_project()
+    {
+        // serilog on Linux: <TargetFrameworks>$(TargetFrameworks);net8.0;...</TargetFrameworks> with an
+        // empty prefix. The leading ';' gives an extra TFM-less evaluation that loads as a project
+        // with 0 documents and shows up in /health warnings. It must be dropped; Core(net8.0) stays.
+        var dir = Track(TestPaths.CopyFixtureToTemp());
+        var csproj = Path.Combine(dir, "Core", "Core.csproj");
+        var xml = await File.ReadAllTextAsync(csproj);
+        await File.WriteAllTextAsync(csproj, xml.Replace(
+            "<TargetFramework>net8.0</TargetFramework>",
+            "<TargetFrameworks>$(TargetFrameworks);net8.0;net8.0-windows</TargetFrameworks><EnableWindowsTargeting>true</EnableWindowsTargeting>"));
+
+        await LoadAsync(Path.Combine(dir, "Fixture.sln"));
+        var health = await HealthAsync();
+
+        Assert.DoesNotContain(health.Projects, p => p.DocumentCount == 0);
+        Assert.DoesNotContain(health.Warnings, w => w.Contains("0 documents"));
+        Assert.Contains(health.Projects, p => p.Name == "Core(net8.0)" && p.DocumentCount > 0);
+        Assert.DoesNotContain(health.WorkspaceDiagnostics, d => d.Message.Contains("does not contain 'Compile' target"));
+
+        // Analyses still work against the real per-framework project.
+        var response = await _client.PostAsJsonAsync("/api/Analyze/file", new { filePath = "Core/Formatter.cs" });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     private async Task<ReloadResponse> LoadAsync(string path)
     {
         var response = await _client.PostAsJsonAsync("/api/Analyze/reload", new { path, restore = true });

@@ -155,7 +155,7 @@ public sealed class RoslynWorkspaceService : IDisposable
                         $"Loading did not finish within {LoadTimeout.TotalSeconds:0}s (Roslyn:LoadTimeoutSeconds); " +
                         "a design-time build is probably blocked. The build host was stopped.");
                 }
-                var solution = await open;
+                var solution = RemoveEmptyProjects(await open, diagnostics);
 
                 var old = _workspace;
                 _workspace = workspace;
@@ -351,6 +351,38 @@ public sealed class RoslynWorkspaceService : IDisposable
             removed,
             notInSolution,
             _lastError);
+    }
+
+    /// <summary>
+    /// Drops C# projects that loaded with 0 documents. The case seen in SWE-Sharp-Bench is a
+    /// TargetFrameworks list with an empty entry (serilog on Linux:
+    /// "$(TargetFrameworks);net8.0;..." where the Windows-only prefix is empty): the empty entry
+    /// becomes an extra TFM-less evaluation with no Compile target, no documents and one reference.
+    /// It has nothing to analyze, but /health would list it as a broken project and the agent
+    /// would be told to treat answers with care. The per-framework projects are unaffected.
+    /// The MSBuild "does not contain 'Compile' target" failures from those evaluations are
+    /// dropped too; every other workspace diagnostic is kept. Ignored projects go to the API log.
+    /// </summary>
+    private Solution RemoveEmptyProjects(Solution solution, List<WorkspaceDiagnosticInfo> diagnostics)
+    {
+        var empty = solution.Projects
+            .Where(p => p.Language == LanguageNames.CSharp && p.DocumentIds.Count == 0)
+            .ToList();
+        foreach (var project in empty)
+        {
+            _logger.LogWarning("Ignoring project '{Name}' ({Path}): loaded with 0 documents", project.Name, project.FilePath);
+            solution = solution.RemoveProject(project.Id);
+        }
+
+        var emptyFiles = empty.Select(p => p.FilePath).OfType<string>().ToList();
+        if (emptyFiles.Count > 0)
+        {
+            lock (diagnostics)
+                diagnostics.RemoveAll(d =>
+                    d.Message.Contains("does not contain 'Compile' target", StringComparison.Ordinal) &&
+                    emptyFiles.Any(f => d.Message.Contains(f, PathComparison)));
+        }
+        return solution;
     }
 
     /// <summary>
