@@ -3,6 +3,6 @@ obj/
 logs/
 .vs/
 *.user
-loadcheck/results/*.log
+loadcheck/results*/*.log
 TestResults/
 __pycache__/

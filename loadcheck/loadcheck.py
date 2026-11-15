@@ -390,11 +390,20 @@ def write_summary(results):
 
 
 def main():
+    global BENCH_CSV, RESULTS_DIR, RESULTS_FILE, SUMMARY_FILE, API_DLL
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--repos", nargs="*", help="substring filter on repo names")
     parser.add_argument("--repos-dir", default=DEFAULT_REPOS_DIR)
     parser.add_argument("--force", action="store_true", help="re-run repos that already have results")
+    parser.add_argument("--bench-csv", default=BENCH_CSV, help="SWE-Sharp-Bench dataset CSV")
+    parser.add_argument("--results-dir", default=RESULTS_DIR, help="where loadcheck.jsonl and summary.md go")
+    parser.add_argument("--api-dll", default=API_DLL, help="built RoslynAnalyzerApi.dll to run")
     args = parser.parse_args()
+
+    BENCH_CSV, API_DLL = args.bench_csv, os.path.abspath(args.api_dll)
+    RESULTS_DIR = os.path.abspath(args.results_dir)
+    RESULTS_FILE = os.path.join(RESULTS_DIR, "loadcheck.jsonl")
+    SUMMARY_FILE = os.path.join(RESULTS_DIR, "summary.md")
 
     if not os.path.exists(API_DLL):
         sys.exit(f"API not built: {API_DLL} (run `dotnet build` in {API_ROOT})")
