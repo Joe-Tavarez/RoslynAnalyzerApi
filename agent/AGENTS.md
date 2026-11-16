@@ -9,6 +9,30 @@ they could differ, Roslyn decides.
 
 ---
 
+## Mandatory workflow (every task, in this order)
+
+1. **Start:** your first action is `roslyn_health`. Do nothing else until `status` is `"ready"`
+   (see Rule 2).
+2. **Before editing:** for everything you will change (method, property, field, type), use Roslyn
+   to find its **definition** and its **references**:
+   - definition: `roslyn_analyze_file` on the file that declares it (exact signatures and types),
+     or `roslyn_analyze_method` for one method;
+   - references: `roslyn_analyze_method` → `callers` for a method; `roslyn_analyze_deep` →
+     `references` and `implementations` for a type, property or field.
+   Every reference listed is code your change may break.
+3. **After editing:** `roslyn_reload` (with `files` = the `.cs` files you changed; with no `files`
+   if you added or deleted files or changed a `.csproj`/`.props`), then `roslyn_diagnostics` with
+   `files` = **every file you changed**. **Fix every error you introduced** (compare with the
+   file's errors before your edit, Rule 3) and repeat reload + diagnostics until none are left. If
+   you changed only project files, call `roslyn_diagnostics` with `projects` = the projects you
+   changed.
+4. **Roslyn is the source of truth:** when Roslyn disagrees with what you read or assumed, trust
+   Roslyn (after reloading your edits).
+
+The rules below explain each step in detail.
+
+---
+
 ## Rule #1: Roslyn is the source of truth
 
 **Do not state, assume, or act on any fact about the code until a Roslyn tool has confirmed it.**
@@ -65,9 +89,9 @@ Roslyn **does not see your edits** until you reload.
 1. After editing existing `.cs` files: `roslyn_reload` with `files` = the files you changed (fast).
 2. After **creating or deleting** files, or editing `.csproj`, `.sln`, `.props`, or `.targets`:
    `roslyn_reload` with no `files` (full reload; slower).
-3. Then run `roslyn_analyze_file` on **every file you changed**. The edit is done only when
-   - there are **no new errors** compared with that file's baseline, and
-   - the methods you changed have the signatures you intended.
+3. Then run `roslyn_diagnostics` with `files` = **every file you changed**. The edit is done only when
+   - it reports **no new errors** compared with that file's baseline (no errors you introduced), and
+   - the methods you changed have the signatures you intended (`roslyn_analyze_file`).
 4. If you changed a member's signature or removed a member, also run `roslyn_analyze_file` on the
    files containing its callers (from `roslyn_analyze_method` → `callers`) and confirm they still
    compile.
@@ -76,9 +100,10 @@ Roslyn **does not see your edits** until you reload.
 ## Rule 5: Final check before you finish
 
 - `roslyn_reload` (with your changed files, or with no arguments if you added or removed files).
-- `roslyn_analyze_file` on every changed file: no new errors.
+- `roslyn_diagnostics` with `files` = every changed file: no errors you introduced.
 - `roslyn_diagnostics` with `projects` = the projects you changed (no `files`): no new errors
   anywhere in them, including files you didn't touch.
+- **Do not finish without calling `roslyn_diagnostics` on your changed files after your last edit.**
 - Every claim in your final message about types, signatures, or callers has been confirmed by Roslyn.
 
 ---
