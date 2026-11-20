@@ -62,3 +62,14 @@ public sealed class DiagnosticsRequest
     public bool IncludeWarnings { get; init; }
     public int MaxResults { get; init; } = 100;
 }
+
+/// <summary>Project map for an up-front context block (exploratory roslyn-context condition).</summary>
+public sealed class OverviewRequest
+{
+    /// <summary>Public types kept per project, highest score first (1-2000). Types matching a priority term are always kept.</summary>
+    public int MaxTypesPerProject { get; init; } = 150;
+    /// <summary>Member signatures kept per type (0-200); memberCount still counts all.</summary>
+    public int MaxMembersPerType { get; init; } = 30;
+    /// <summary>Words (e.g. from the task text); types whose name contains one are always kept and flagged.</summary>
+    public List<string>? PriorityTerms { get; init; }
+}

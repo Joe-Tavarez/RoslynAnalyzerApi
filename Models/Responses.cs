@@ -164,3 +164,33 @@ public sealed record DiagnosticsResult(
     bool Truncated,
     long ElapsedMs,
     List<string> Notes);
+
+public sealed record OverviewNamespace(string Name, int TypeCount);
+
+public sealed record OverviewType(
+    string Name,
+    string Kind,
+    string? File,
+    IReadOnlyList<string> BaseTypes,
+    IReadOnlyList<string> Members,
+    int MemberCount,
+    int DerivedCount,
+    IReadOnlyList<string> MatchedTerms);
+
+public sealed record OverviewProject(
+    string Name,
+    string? Path,
+    IReadOnlyList<string> TargetFrameworks,
+    bool IsTestProject,
+    IReadOnlyList<string> ProjectReferences,
+    IReadOnlyList<string> TestedProjects,
+    int DocumentCount,
+    IReadOnlyList<OverviewNamespace> Namespaces,
+    int PublicTypeCount,
+    IReadOnlyList<OverviewType> Types);
+
+public sealed record OverviewResult(
+    string? SolutionPath,
+    string? RepoRoot,
+    IReadOnlyList<OverviewProject> Projects,
+    IReadOnlyList<string> Notes);

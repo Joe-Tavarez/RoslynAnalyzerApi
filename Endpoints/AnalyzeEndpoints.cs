@@ -210,6 +210,21 @@ public static class AnalyzeEndpoints
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status503ServiceUnavailable);
 
+        group.MapPost("/overview", async (OverviewRequest? req, RoslynWorkspaceService ws, CancellationToken ct) =>
+        {
+            var solution = ws.CurrentSolution;
+            if (solution is null)
+                return NotReady(ws);
+            var result = await OverviewAnalyzer.AnalyzeAsync(solution, ws.RepoRoot, req ?? new OverviewRequest(), ct);
+            AddWorkspaceNotes(ws, (List<string>)result.Notes);
+            return Results.Ok(result);
+        })
+            .WithName("Overview")
+            .WithSummary("Project map of the loaded solution: projects, frameworks, references, test → source projects, namespaces, main public types with member signatures (no bodies).")
+            .WithDescription("Declarations only, as on disk. maxTypesPerProject (1-2000) and maxMembersPerType (0-200) bound the size; types whose name contains a priorityTerms word are always kept and flagged.")
+            .Produces<OverviewResult>()
+            .Produces(StatusCodes.Status503ServiceUnavailable);
+
         return app;
     }
 
